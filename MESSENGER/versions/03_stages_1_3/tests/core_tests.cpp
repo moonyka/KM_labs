@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iomanip>
 
+// Останавливает тест с объяснением, если проверяемое условие нарушено.
 void check(bool condition, const char* message)
 {
     if (!condition)
@@ -16,6 +17,7 @@ void check(bool condition, const char* message)
     }
 }
 
+// Запускает проверки и возвращает ненулевой код при ошибке.
 int main(int argc, char** argv)
 {
     try

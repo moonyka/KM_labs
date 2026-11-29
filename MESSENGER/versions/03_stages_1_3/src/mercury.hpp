@@ -30,6 +30,7 @@ inline MercuryAngles mercuryAngles(double et, const MercuryParameters& model,
 {
     const double daysSinceJ2000 = et / 86400.;
     const double centuriesSinceJ2000 = daysSinceJ2000 / 36525.;
+    // Вычисляет полином ориентации для заданного числа веков или суток.
     const auto polynomial = [](const std::array<double, 3>& a, double t)
     {
         return a[0] + t * (a[1] + t * a[2]);
@@ -75,7 +76,7 @@ inline void multiplyRotations(const double left[3][3], const double right[3][3],
 
 // Небесные оси -> оси Меркурия: композиция трех поворотов, Stark (2015), (5).
 // Для обычных пассивных R1/R3 и астрономических alpha/delta:
-// R = R3(W) * R1(pi/2 - delta) * R3(pi/2 + alpha).
+// Матрица: R = R3(W) * R1(pi/2 - delta) * R3(pi/2 + alpha).
 // Прямое восхождение и склонение полюса не являются самими углами Эйлера.
 inline void mercuryRotation(double et, double rotation[3][3],
                             const MercuryParameters& model, double librationScale = 1.)

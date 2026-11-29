@@ -4,11 +4,13 @@
 #include <iostream>
 #include <algorithm>
 
+// Останавливает тест с объяснением, если проверяемое условие нарушено.
 void verifyLibration(bool ok, const char* message)
 {
     if (!ok) throw std::runtime_error(message);
 }
 
+// Запускает проверки и возвращает ненулевой код при ошибке.
 int main(int argc, char** argv)
 {
     try

@@ -2,6 +2,7 @@
 #include "../src/lighttime.hpp"
 #include <iostream>
 
+// Останавливает тест с объяснением, если проверяемое условие нарушено.
 void verify(bool ok, const char* message)
 {
     if (!ok)
@@ -10,10 +11,24 @@ void verify(bool ok, const char* message)
     }
 }
 
+// Запускает проверки и возвращает ненулевой код при ошибке.
 int main(int argc, char** argv)
 {
     try
     {
+        // Пример 2 из пособия, стр. 150–151, с точными коэффициентами сплайна.
+        const double e = std::exp(1.), e2 = e * e, e3 = e2 * e;
+        const double c1 = (-e3 + 6 * e2 - 9 * e + 4) / 5;
+        const double c2 = (4 * e3 - 9 * e2 + 6 * e - 1) / 5;
+        const CubicSpline example({0., 1., 2., 3.}, {1., e, e2, e3});
+        verify(std::abs(example(.5) - (.5 * (1 + e) - c1 / 8)) < 3e-14 &&
+                   std::abs(example(1.5) - (.5 * (e + e2) - (c1 + c2) / 8)) < 3e-14 &&
+                   std::abs(example(2.5) - (.5 * (e2 + e3) - c2 / 8)) < 3e-14,
+               "Spline differs from textbook example 2");
+
+        const Epoch precise(354358512., 1e-9);
+        verify(std::abs(difference(precise.shifted(1e-9), precise) - 1e-9) < 1e-18,
+               "Split epoch lost a nanosecond shift");
         const std::string data = argc > 1 ? argv[1] : "data";
         loadKernels(data);
         // Здесь отдельно проверяем базовую ориентацию, без либрации.
@@ -48,6 +63,19 @@ int main(int argc, char** argv)
         Dynamics dynamics(gravity);
         const double begin = jdTDBtoET(2455646.83);
         const State initial = ephemeris(-236, begin);
+        // Смещаем начальное состояние на метр, чтобы проверить передачу именно этого состояния.
+        State perturbed = initial;
+        perturbed[0] += .001;
+        const NumericTrajectory anchored(dynamics, begin, begin + 600, perturbed, 60, 600);
+        verify(norm(anchored.mercuryRelative(begin) - pos(perturbed)) < 1e-10,
+               "Numeric trajectory replaced its supplied initial state");
+        Integrator<Dynamics> backward(dynamics, begin, perturbed, 5);
+        verify(norm(anchored.mercuryRelative(begin - 300) - pos(backward.to(begin - 300))) < 1e-5,
+               "Backward history differs from direct integration");
+        Integrator<Dynamics> forward(dynamics, begin, perturbed, 60);
+        verify(norm(anchored.mercuryRelative(begin + 600) - pos(forward.to(begin + 600))) < 1e-10,
+               "Backward history changed the forward solution");
+
         double pericenter = begin, minRadius = norm(pos(initial));
         for (int j = 1; j <= 1200; ++j)
         {

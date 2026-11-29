@@ -20,12 +20,14 @@ inline ShGrav shGravCreate(int lmax, double gm, double radius)
     return value;
 }
 
+// Загружает коэффициенты гармоник.
 inline int shGravLoadCoefficients(ShGrav& field, const char* path)
 {
     field.field.load(path);
     return 1;
 }
 
+// Вычисляет неоднородную часть ускорения в астрономических единицах за сутки в квадрате.
 inline void shGravCalculate(const ShGrav& field, double x, double y, double z, double result[3])
 {
     const Vec r = AU_KM * Vec{x, y, z};

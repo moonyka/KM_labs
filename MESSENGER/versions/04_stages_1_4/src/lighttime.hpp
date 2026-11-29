@@ -3,14 +3,15 @@
 #include <functional>
 inline constexpr double LIGHT_SPEED = 299792.458;
 
-// Natural cubic splines of the Mercury-relative reference trajectory. Padding
-// keeps natural end conditions away from the requested observation interval.
+// Эталонная орбита относительно Меркурия представлена натуральными кубическими сплайнами.
+// Дополнительные узлы отодвигают краевые условия за интервал наблюдений.
 class SpacecraftSpline
 {
     double base_;
     std::array<CubicSpline, 3> coordinates_;
 
 public:
+    // Строит эталонные сплайны орбиты по узлам эфемериды SPK.
     SpacecraftSpline(double from, double to, double step = 10) : base_(from - 3600)
     {
         std::vector<double> t;
@@ -30,17 +31,20 @@ public:
         }
     }
 
+    // Вычисляет эталонное положение КА от Меркурия в двухчастную эпоху.
     Vec mercuryRelative(const Epoch& et) const
     {
         const double t = (et.high - base_) + et.low;
         return {coordinates_[0](t), coordinates_[1](t), coordinates_[2](t)};
     }
 
+    // Вычисляет эталонное положение КА для обычной эпохи.
     Vec mercuryRelative(double et) const
     {
         return mercuryRelative(Epoch(et));
     }
 
+    // Добавляет положение Меркурия, получая положение КА от барицентра.
     Vec operator()(const Epoch& et) const
     {
         return pos(ephemeris(199, et, 0)) + mercuryRelative(et);
@@ -53,21 +57,25 @@ struct LightPath
     double receive_et, up_s, down_s, up_shapiro_s, down_shapiro_s, up_closure_s, down_closure_s;
     int up_iterations, down_iterations;
 
+    // Восстанавливает момент передачи, вычитая обе световые ветви из момента приёма.
     Epoch transmitTime() const
     {
         return receive.shifted(-down_s - up_s);
     }
 
+    // Восстанавливает момент отражения, вычитая нисходящую ветвь.
     Epoch bounceTime() const
     {
         return receive.shifted(-down_s);
     }
 
+    // Возвращает старшую часть времени передачи.
     double transmitET() const
     {
         return transmitTime().high;
     }
 
+    // Возвращает старшую часть времени отражения.
     double bounceET() const
     {
         return bounceTime().high;
@@ -81,6 +89,7 @@ class LightTime
     std::vector<Body> bodies_;
 
 public:
+    // Запоминает модель станций и орбиты и собирает список тел для задержки света.
     LightTime(const Stations& s, std::function<Vec(Epoch)> sc)
         : stations_(s), spacecraft_(std::move(sc))
     {
@@ -90,7 +99,7 @@ public:
         }
     }
 
-    // Moyer (2000), Eq. 8-55, gamma=1. Solar term includes bending correction.
+    // Для Солнца формула учитывает изгиб луча. Используется gamma = 1.
     double shapiro(const Vec& r1, Epoch t1, const Vec& r2, Epoch t2) const
     {
         double delay = 0;
@@ -109,6 +118,7 @@ public:
         return delay;
     }
 
+    // По времени приёма решает нисходящую ветвь, затем восходящую.
     LightPath solve(Epoch t3, int transmitStation, int receiveStation) const
     {
         LightPath p{};

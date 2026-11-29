@@ -21,6 +21,7 @@
 #include <chrono>
 #include <optional>
 
+// Останавливает расчёт с указанным сообщением при нарушении условия.
 void require(bool ok, const char* message)
 {
     if (!ok)
@@ -29,6 +30,7 @@ void require(bool ok, const char* message)
     }
 }
 
+// Проверяет центральное и неоднородное поле, полюса и интегратор.
 void selftest()
 {
     Gravity central(0);
@@ -51,6 +53,7 @@ void selftest()
         }
         require(norm(g.acceleration(p) - numerical) < 1e-10, "Gravity derivative/pole test failed");
     }
+    // Задаёт правую часть для проверки интегратора на гармоническом осцилляторе.
     const auto oscillator = [](double, const State& s)
     { return State{s[3], s[4], s[5], -s[0], -s[1], -s[2]}; };
     Integrator<decltype(oscillator)> integ(oscillator, 0, {1, 0, 0, 0, 1, 0}, .1);
@@ -64,22 +67,33 @@ void selftest()
 #endif
 }
 #if MESSENGER_STAGE >= 2
+// Вычисляет обе световые ветви и сохраняет времена, задержки и невязки.
 void runLightTime(const std::string& data, const std::string& out, double epoch, double hours,
                   double interval, int station, const std::string& source, double integrationStep)
 {
     Stations stations(data);
-    SpacecraftSpline trajectory(epoch, epoch + hours * 3600);
-    Gravity gravity(160);
-    gravity.load(data + "/HgM009.sha");
-    Dynamics dynamics(gravity);
+    constexpr double historySeconds = 3600.;
+    // Модель поля живёт столько же, сколько использующая её численная траектория.
+    std::optional<Gravity> gravity;
+    std::optional<Dynamics> dynamics;
     std::optional<NumericTrajectory> numeric;
-    const double begin = epoch - 3600;
+    std::optional<SpacecraftSpline> reference;
+    const double end = epoch + hours * 3600.;
     if (source == "integrated")
     {
-        numeric.emplace(dynamics, begin, epoch + hours * 3600, ephemeris(-236, begin),
-                        integrationStep);
+        gravity.emplace(160);
+        gravity->load(data + "/HgM009.sha");
+        dynamics.emplace(*gravity);
+        // Начальные координаты и скорости те же, что в первом этапе.
+        numeric.emplace(*dynamics, epoch, end, ephemeris(-236, epoch),
+                        integrationStep, historySeconds);
     }
-    LightTime solver(stations, [&](Epoch et) { return numeric ? (*numeric)(et) : trajectory(et); });
+    else
+    {
+        reference.emplace(epoch, end);
+    }
+    // Передаём решателю барицентрическое положение из выбранной траектории.
+    LightTime solver(stations, [&](Epoch et) { return numeric ? (*numeric)(et) : (*reference)(et); });
     double orthogonality = 0;
     const auto site = stations.geocentric(station, epoch, &orthogonality);
     require(orthogonality < 1e-14 && norm(site) > 6300 && norm(site) < 6400,
@@ -89,21 +103,32 @@ void runLightTime(const std::string& data, const std::string& out, double epoch,
     std::ofstream f(out + "/lighttime.csv");
     f << std::setprecision(16)
       << "elapsed_s,up_s,down_s,roundtrip_s,up_shapiro_us,down_shapiro_us,up_closure_ns,down_"
-         "closure_ns,up_iterations,down_iterations,reference_position_difference_m\n";
-    double closure = 0, splineError = 0;
+         "closure_ns,up_iterations,down_iterations,reference_position_difference_m,bounce_elapsed_s\n";
+    double closure = 0, positionError = 0, afterInitialError = 0;
+    size_t historySamples = 0;
     for (double t = 0;; t = std::min(t + interval, hours * 3600))
     {
-        const auto path = solver.solve(epoch + t, station, station);
-        const double err =
-            1000 * norm((numeric ? numeric->mercuryRelative(epoch + t - path.down_s)
-                                 : trajectory.mercuryRelative(epoch + t - path.down_s)) -
-                        pos(ephemeris(-236, epoch + t - path.down_s)));
-        splineError = std::max(splineError, err);
+        const auto path = solver.solve(Epoch(epoch).shifted(t), station, station);
+        const Epoch reflection = path.bounceTime();
+        const double reflectionElapsed = difference(reflection, Epoch(epoch));
+        const double err = 1000 * norm(
+            (numeric ? numeric->mercuryRelative(reflection) : reference->mercuryRelative(reflection)) -
+            pos(ephemeris(-236, reflection)));
+        positionError = std::max(positionError, err);
+        if (reflectionElapsed < 0)
+        {
+            ++historySamples;
+        }
+        else
+        {
+            afterInitialError = std::max(afterInitialError, err);
+        }
         closure = std::max({closure, std::abs(path.up_closure_s), std::abs(path.down_closure_s)});
         f << t << ',' << path.up_s << ',' << path.down_s << ',' << path.up_s + path.down_s << ','
           << path.up_shapiro_s * 1e6 << ',' << path.down_shapiro_s * 1e6 << ','
           << path.up_closure_s * 1e9 << ',' << path.down_closure_s * 1e9 << ','
-          << path.up_iterations << ',' << path.down_iterations << ',' << err << '\n';
+          << path.up_iterations << ',' << path.down_iterations << ',' << err << ','
+          << reflectionElapsed << '\n';
         if (t >= hours * 3600)
         {
             break;
@@ -115,10 +140,13 @@ void runLightTime(const std::string& data, const std::string& out, double epoch,
             << ",\n  \"spacecraft_source\": \"" << source
             << "\",\n  \"trajectory_interpolation\": \"natural cubic spline\",\n  \"eop_interpolation\": \"natural cubic spline\",\n  \"eop_units\": "
                "\"xp,yp,dX,dY: mas; TAI-UT1: ms\",\n  \"max_closure_ns\": "
-            << closure * 1e9 << ",\n  \"max_reference_position_difference_m\": " << splineError
+            << closure * 1e9 << ",\n  \"max_reference_position_difference_m\": " << positionError
+            << ",\n  \"max_reference_position_difference_after_initial_epoch_m\": " << afterInitialError
+            << ",\n  \"reference_samples_before_initial_epoch\": " << historySamples
+            << ",\n  \"numeric_history_before_initial_s\": " << (numeric ? historySeconds : 0.)
             << ",\n  \"rotation_orthogonality\": " << orthogonality << "\n}\n";
     std::cout << "Light-time complete: closure " << closure * 1e9 << " ns, reference difference "
-              << splineError << " m\n";
+              << positionError << " m\n";
 }
 #endif
 
@@ -270,6 +298,7 @@ RunOptions parseArguments(int argc, char** argv)
     return options;
 }
 
+// Интегрирует орбиту первого этапа и сравнивает её с эфемеридой.
 void runOrbit(const RunOptions& options)
 {
     const std::string& data = options.data;
@@ -361,6 +390,7 @@ void runOrbit(const RunOptions& options)
               << integrator.stats.rejected << " rejected; runtime " << runtimeSeconds << " s\n";
 }
 
+// Загружает данные, выбирает расчёт и обрабатывает ошибки.
 int main(int argc, char** argv)
 {
     try

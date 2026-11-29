@@ -19,6 +19,7 @@ class Integrator
 public:
     IntegrationStats stats;
 
+    // Запоминает начальное состояние, эпоху, шаг и правую часть уравнения.
     Integrator(const F& derivative, double initialTime, State initialState, double step = 60)
         : derivative_(derivative), time_(initialTime), step_(step), state_(initialState)
     {
@@ -28,6 +29,7 @@ public:
         }
     }
 
+    // Возвращает текущее состояние интегратора.
     const State& state() const
     {
         return state_;

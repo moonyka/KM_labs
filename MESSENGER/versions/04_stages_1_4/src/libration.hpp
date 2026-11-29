@@ -5,8 +5,8 @@
 
 // G_{20q}(e) = X^{-3,2}_{2+q}(e), функция эксцентриситета Каулы.
 // Из определения коэффициента Фурье Хансена переходим к эксцентрической аномалии E:
-// G = (1/2pi) * integral[0,2pi] cos(2f(E)-(2+q)*M(E))/(1-e*cos(E))^2 dE.
-// M=E-e*sin(E), cos(f)=(cos(E)-e)/(1-e*cos(E)), sin(f)=sqrt(1-e^2)*sin(E)/(1-e*cos(E)).
+// Интеграл: G = (1/2pi) * integral[0,2pi] cos(2f(E)-(2+q)*M(E))/(1-e*cos(E))^2 dE.
+// Аномалии: M=E-e*sin(E), cos(f)=(cos(E)-e)/(1-e*cos(E)), sin(f)=sqrt(1-e^2)*sin(E)/(1-e*cos(E)).
 // Интеграл вычисляется составной формулой Симпсона (Numerical Analysis, раздел 4.4).
 inline double kaulaG20(int q, double eccentricity, int subdivisions = 4096)
 {
@@ -40,8 +40,8 @@ inline double kaulaG20(int q, double eccentricity, int subdivisions = 4096)
     return (h / (6 * pi)) * sum;
 }
 
-// Stark et al. (2015), (3): F_k=(G_{20,1-k}-G_{20,1+k})/k^2;
-// g_(88/(k+1)) = g_(88/k) * F_(k+1)/F_k.
+// Старк и соавторы (2015), (3): F_k=(G_{20,1-k}-G_{20,1+k})/k^2;
+// Рекурсия: g_(88/(k+1)) = g_(88/k) * F_(k+1)/F_k.
 // Для численной устойчивости та же рекурсия записана как g_k/g_1 = F_k/F_1.
 inline std::array<double, 5> calculateLibrationRatios(double eccentricity,
                                                     int subdivisions = 4096)

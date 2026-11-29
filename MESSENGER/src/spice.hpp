@@ -10,6 +10,7 @@
 #include <map>
 #include <fstream>
 
+// Сбрасывает ошибку CSPICE и передаёт её в виде исключения C++.
 inline void spiceCheck()
 {
     if (failed_c())
@@ -21,6 +22,7 @@ inline void spiceCheck()
     }
 }
 
+// Проверяет наличие файла и подключает его в CSPICE.
 inline void loadKernel(const std::string& path)
 {
     if (!std::filesystem::exists(path))
@@ -52,6 +54,7 @@ inline State ephemeris(int target, double et, int observer = 199)
     return s;
 }
 
+// Учитывает малую часть эпохи по скорости тела.
 inline State ephemeris(int target, const Epoch& et, int observer = 199)
 {
     State s = ephemeris(target, et.high, observer);
@@ -68,6 +71,7 @@ struct Body
     double gm;
 };
 
+// Возвращает список массивных тел с их GM по таблице преподавателя.
 inline const std::vector<Body>& massiveBodies()
 {
     static const std::vector<Body> values{
@@ -77,6 +81,7 @@ inline const std::vector<Body>& massiveBodies()
     return values;
 }
 
+// Находит GM по идентификатору тела.
 inline double bodyGM(int id)
 {
     for (const auto& b : massiveBodies())
@@ -89,6 +94,7 @@ inline double bodyGM(int id)
     throw std::runtime_error("Unknown gravitational parameter");
 }
 
+// Переводит юлианскую дату TDB в секунды от J2000.
 inline double jdTDBtoET(double jd)
 {
     return (jd - 2451545.) * 86400.;
@@ -99,6 +105,7 @@ inline double jdTDBtoET(double jd)
 inline MercuryParameters loadMercuryParameters(const std::filesystem::path& orbitInput)
 {
     MercuryParameters model;
+    // Считывает нужное число параметров PCK и проверяет их значения.
     const auto readPool = [](const char* name, int count, double* values)
     {
         SpiceInt received = 0;
@@ -199,6 +206,7 @@ class Dynamics
     }
 
 public:
+    // Загружает гармоники и параметры ориентации для модели движения.
     explicit Dynamics(const Gravity& g)
         : gravity_(g),
           harmonics_(shGravCreate(g.degree(),
@@ -218,6 +226,7 @@ public:
         }
     }
 
+    // Суммирует поле Меркурия, относительное притяжение других тел и поправку EIH.
     Vec acceleration(double et, const State& s) const
     {
         // Поле Меркурия: центральное притяжение и гармоники.

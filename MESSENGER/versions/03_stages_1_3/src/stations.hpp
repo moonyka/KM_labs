@@ -17,6 +17,7 @@ class Stations
     std::array<CubicSpline, 5> eop_;
 
 public:
+    // Читает координаты и скорости станций и строит пять сплайнов EOP.
     explicit Stations(const std::string& data)
     {
         std::ifstream f(data + "/stations_19jul2013.txt");
@@ -78,6 +79,7 @@ public:
         }
     }
 
+    // Переводит положение станции из ITRF в небесные оси с началом в центре Земли.
     Vec geocentric(int id, double et, double* orthogonality = nullptr) const
     {
         const auto it = stations_.find(id);
@@ -125,22 +127,25 @@ public:
             }
         }
         // Файл станций: метры и метры/год, поэтому интервал переводим в годы.
-        const double years = ((tt1 - 2453371.5) + tt2) / 365.25;
+        const double years = ((2451545. - 2453371.5) + et / 86400.) / 365.25;
         Vec itrf = (.001) * (it->second.r + years * it->second.v);
         return mtv(rc2t, itrf);
     }
 
+    // Учитывает малую часть эпохи через численную оценку скорости станции.
     Vec geocentric(int id, const Epoch& et) const
     {
         return geocentric(id, et.high) +
                (.5 * et.low) * (geocentric(id, et.high + 1) - geocentric(id, et.high - 1));
     }
 
+    // Прибавляет положение Земли от барицентра Солнечной системы.
     Vec barycentric(int id, const Epoch& et) const
     {
         return pos(ephemeris(399, et, 0)) + geocentric(id, et);
     }
 
+    // Возвращает барицентрическое положение станции для обычной эпохи.
     Vec barycentric(int id, double et) const
     {
         return barycentric(id, Epoch(et));

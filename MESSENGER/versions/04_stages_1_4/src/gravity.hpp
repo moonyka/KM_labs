@@ -14,6 +14,7 @@ class Gravity
     mutable std::vector<Jet> v_, w_;
     mutable std::vector<double> p_, dp_;
 
+    // Находит индекс гармоники степени n и порядка m.
     static size_t ix(int n, int m)
     {
         return size_t(n) * (n + 1) / 2 + m;
@@ -23,6 +24,7 @@ public:
     std::string coefficientFile;
     double gm = 22031.868551, radius = 2440;
 
+    // Выделяет массивы и рассчитывает коэффициенты рекурсии.
     explicit Gravity(int n = 160)
         : degree_(n), c_(ix(n + 1, 0)), s_(c_.size()), a_(c_.size()), b_(c_.size()), v_(c_.size()),
           w_(c_.size())
@@ -40,17 +42,20 @@ public:
         }
     }
 
+    // Возвращает максимальную степень гармоник.
     int degree() const
     {
         return degree_;
     }
 
+    // Записывает косинусный и синусный коэффициенты гармоники.
     void set(int n, int m, double c, double s = 0)
     {
         c_.at(ix(n, m)) = c;
         s_.at(ix(n, m)) = s;
     }
 
+    // Читает коэффициенты поля и проверяет нормировку и полноту.
     void load(const std::string& path)
     {
         coefficientFile = path;
@@ -100,6 +105,7 @@ public:
         }
     }
 
+    // Рассчитывает потенциал и его декартовы производные.
     Jet potential(const Vec& p) const
     {
         const Jet x = Jet::variable(p[0], 0), y = Jet::variable(p[1], 1),
@@ -145,11 +151,13 @@ public:
         return Jet(gm / radius) * sum;
     }
 
+    // Возвращает градиент потенциала, в том числе на полярной оси.
     Vec accelerationCartesian(const Vec& p) const
     {
         return potential(p).d;
     }
 
+    // Вычисляет полное ускорение поля, применяя декартов расчёт у полюсов.
     Vec acceleration(const Vec& point) const
     {
         const double r = norm(point), rho = std::hypot(point[0], point[1]);
