@@ -36,12 +36,15 @@ int main(int argc, char** argv)
         {
             throw std::runtime_error("EOP table does not cover the demonstration arc");
         }
+        const double origin = mjd.front(), span = mjd.back() - origin;
         std::ofstream out(argv[2]);
-        out << std::setprecision(17) << "mjd_tai,u,pole_x_mas,is_node\n";
-        // Одна и та же точка на двух шкалах нужна, чтобы показать обратный переход.
+        out << std::setprecision(17)
+            << "mjd_tai,u,mjd_restored_tai,pole_x_mas,is_node\n";
+        // Сохраняем исходный MJD, нормированное время и MJD после обратного преобразования.
         const auto writeRow = [&](double date, double pole, int isNode) {
-            const double u = (date - mjd.front()) / (mjd.back() - mjd.front());
-            out << date << ',' << u << ',' << pole << ',' << isNode << '\n';
+            const double u = (date - origin) / span;
+            const double restored = std::fma(u, span, origin);
+            out << date << ',' << u << ',' << restored << ',' << pole << ',' << isNode << '\n';
         };
         for (int i = 0; i <= 400; ++i)
         {

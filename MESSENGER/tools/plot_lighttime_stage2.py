@@ -126,7 +126,7 @@ def draw_eop(path, output):
     fig, axes = plt.subplots(2, 1, figsize=(10, 7), sharey=True, layout="constrained")
     for ax, key, xlabel in (
         (axes[0], "u", "Нормированное время u (фрагмент полной шкалы [0, 1])"),
-        (axes[1], "mjd_tai", "Исходное время MJD (TAI), сут"),
+        (axes[1], "mjd_restored_tai", "Время после обратного перехода в MJD (TAI), сут"),
     ):
         ax.plot(series(samples, key), series(samples, "pole_x_mas"), color="#2258A5",
                 label="Кубический сплайн из программы")
