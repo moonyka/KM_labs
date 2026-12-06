@@ -8,7 +8,23 @@
 // Натуральный кубический сплайн. Берден и Фейрс, раздел 3.5, алгоритм 3.4, стр. 149–150.
 class CubicSpline
 {
+    double origin_ = 0., span_ = 1.;
     std::vector<double> x_, a_, b_, c_, d_;
+
+    // Проверяет исходный интервал и вычисляет полином в нормированной точке по схеме Горнера.
+    double evaluateOffset(double offset) const
+    {
+        if (x_.empty() || !std::isfinite(offset) || offset < 0. || offset > span_)
+        {
+            throw std::runtime_error("Spline epoch outside coverage");
+        }
+        const double u = offset / span_;
+        const auto upper = std::upper_bound(x_.begin(), x_.end(), u);
+        const size_t j = upper == x_.end() ? x_.size() - 2 :
+                                            static_cast<size_t>(upper - x_.begin() - 1);
+        const double du = u - x_[j];
+        return a_[j] + du * (b_[j] + du * (c_[j] + du * d_[j]));
+    }
 
 public:
     // Создаёт пустой сплайн, в который позже можно записать результат построения по узлам.
@@ -29,6 +45,21 @@ public:
                 (i > 0 && !(x_[i] > x_[i - 1])))
             {
                 throw std::runtime_error("Invalid spline nodes");
+            }
+        }
+        // Переводим только ось времени: u = (x - x0) / (xN - x0). Значения a_ в своих единицах.
+        origin_ = x_.front();
+        span_ = x_.back() - origin_;
+        if (!std::isfinite(span_) || span_ <= 0.)
+        {
+            throw std::runtime_error("Invalid spline time span");
+        }
+        for (size_t i = 0; i <= n; ++i)
+        {
+            x_[i] = (x_[i] - origin_) / span_;
+            if (i > 0 && x_[i] <= x_[i - 1])
+            {
+                throw std::runtime_error("Spline nodes coincide after scaling");
             }
         }
         // Шаги 1–2. Длины интервалов и правая часть трёхдиагональной системы.
@@ -61,17 +92,15 @@ public:
         }
     }
 
-    // Выбирает интервал и вычисляет его кубический полином по схеме Горнера.
+    // Принимает время в исходных единицах, например в днях MJD или секундах от начала дуги.
     double operator()(double t) const
     {
-        if (x_.empty() || !std::isfinite(t) || t < x_.front() || t > x_.back())
-        {
-            throw std::runtime_error("Spline epoch outside coverage");
-        }
-        const auto upper = std::upper_bound(x_.begin(), x_.end(), t);
-        const size_t j = upper == x_.end() ? x_.size() - 2 :
-                                            static_cast<size_t>(upper - x_.begin() - 1);
-        const double dx = t - x_[j];
-        return a_[j] + dx * (b_[j] + dx * (c_[j] + dx * d_[j]));
+        return evaluateOffset(t - origin_);
+    }
+
+    // Вычитает начало шкалы до прибавления дробной части двухчастной даты.
+    double atSplit(double major, double minor) const
+    {
+        return evaluateOffset((major - origin_) + minor);
     }
 };

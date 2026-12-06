@@ -89,17 +89,22 @@ public:
         }
         // Письмо от 28.09: TDB -> TT из de442t, затем TT -> TAI через SOFA.
         const double ttMinusTdb = ephemeris(1000000001, et, 1000000000)[0];
-        const double tt1 = 2451545., tt2 = (et + ttMinusTdb) / 86400.;
+        // Целый день храним отдельно; малую поправку добавляем к секундам внутри суток.
+        const double day = std::floor(et / 86400.);
+        const double tt1 = 2451545. + day, tt2 = ((et - day * 86400.) + ttMinusTdb) / 86400.;
         double tai1, tai2;
         if (iauTttai(tt1, tt2, &tai1, &tai2) != 0)
         {
             throw std::runtime_error("SOFA time conversion failed");
         }
-        const double mjd = (tai1 - 2400000.5) + tai2;
+        // В сплайн передаём две части MJD, чтобы не округлять дробь при сложении с большой датой.
+        const double mjdDay = tai1 - 2400000.5;
         const double mas2rad = 3.14159265358979323846 / (180 * 3600 * 1000.);
-        const double xp = eop_[0](mjd) * mas2rad, yp = eop_[1](mjd) * mas2rad;
-        const double taiMinusUt1 = eop_[2](mjd) * .001;
-        const double dx = eop_[3](mjd) * mas2rad, dy = eop_[4](mjd) * mas2rad;
+        const double xp = eop_[0].atSplit(mjdDay, tai2) * mas2rad;
+        const double yp = eop_[1].atSplit(mjdDay, tai2) * mas2rad;
+        const double taiMinusUt1 = eop_[2].atSplit(mjdDay, tai2) * .001;
+        const double dx = eop_[3].atSplit(mjdDay, tai2) * mas2rad;
+        const double dy = eop_[4].atSplit(mjdDay, tai2) * mas2rad;
 
         // CIP по iauXy06; поправки dX/dY из файла преподавателя заданы в mas.
         double x, y;

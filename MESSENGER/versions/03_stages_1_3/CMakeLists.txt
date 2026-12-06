@@ -58,6 +58,8 @@ set_tests_properties(numerical_checks PROPERTIES WORKING_DIRECTORY "${MESSENGER_
 if(MESSENGER_STAGE GREATER_EQUAL 2)
   add_executable(physics_tests tests/physics_tests.cpp)
   target_link_libraries(physics_tests PRIVATE cspice sofa)
+  add_executable(sample_eop_spline "${MESSENGER_ROOT}/tools/sample_eop_spline.cpp")
+  target_include_directories(sample_eop_spline PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   add_executable(compare_teacher_lighttime "${MESSENGER_ROOT}/tools/compare_teacher_lighttime.cpp")
   target_include_directories(compare_teacher_lighttime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_link_libraries(compare_teacher_lighttime PRIVATE cspice sofa)

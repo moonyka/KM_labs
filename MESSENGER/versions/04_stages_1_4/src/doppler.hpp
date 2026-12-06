@@ -6,8 +6,10 @@
 #include <iostream>
 #include <iomanip>
 
+// Общая опорная дата для наблюдений и рампов. Внутри таблиц время хранится в секундах TAI от неё.
 inline constexpr double OBS_JD_BASE = 2455643.0;
 
+// Сначала вычитаем опорную дату из старшей части JD, затем добавляем дробную часть.
 inline double taiOffset(double jd1, double jd2)
 {
     return ((jd1 - OBS_JD_BASE) + jd2) * 86400.;
@@ -15,12 +17,17 @@ inline double taiOffset(double jd1, double jd2)
 
 struct Observation
 {
+    // Середина окна приёма и его длительность в секундах. Опора и измерение в Гц.
     double tai, count, reference, observed;
+    // Передающая и принимающая станции DSN. В исходной строке сначала идёт rx.
     int tx, rx;
+    // Поле зарезервировано. Текущий читатель заканчивает разбор на obs_frac.
     std::array<double, 6> extra;
+    // true означает, что строка войдёт в основную статистику при успешном расчёте.
     bool eligible = true;
 };
 
+// Читает наблюдения двухстороннего доплера, декодирует поля и отмечает выбросы.
 inline std::vector<Observation> readObservations(const std::string& path, double countScale = 0.001)
 {
     if (!std::isfinite(countScale) || countScale <= 0)
@@ -52,11 +59,12 @@ inline std::vector<Observation> readObservations(const std::string& path, double
         {
             throw std::runtime_error("Invalid observation row " + std::to_string(i + 2));
         }
-        // The teacher's text export uses milliseconds; ignore columns after obs_frac.
+        // Код 12 соответствует двухстороннему доплеру. Поля после obs_frac не нужны.
         if (type != 12)
         {
             continue;
         }
+        // В выгрузке преподавателя compression дан в мс. Опора и измерение собраны из частей.
         o.tai = taiOffset(j1, j2);
         o.count = compression * countScale;
         o.reference = (high * 16777216. + low) * .001;
@@ -74,6 +82,8 @@ inline std::vector<Observation> readObservations(const std::string& path, double
     {
         throw std::runtime_error("No type 12 observations");
     }
+    // MAD — медиана абсолютных отклонений измеренной частоты от медианы.
+    // Помеченные строки остаются в CSV, но не входят в основную статистику.
     std::vector<double> values;
     for (const auto& o : result)
     {
@@ -94,6 +104,7 @@ inline std::vector<Observation> readObservations(const std::string& path, double
     return result;
 }
 
+// Рамп — участок линейного изменения передаваемой частоты одной станции.
 class Ramps
 {
     struct Segment
@@ -104,6 +115,7 @@ class Ramps
     std::map<int, std::vector<Segment>> segments_;
 
 public:
+    // Восстанавливает границы, начальную частоту и скорость её изменения из ramps_4.txt.
     explicit Ramps(const std::string& path)
     {
         std::ifstream f(path);
@@ -114,6 +126,7 @@ public:
         std::string line;
         while (std::getline(f, line))
         {
+            // Строки d — заголовки групп, станция записана также в каждой строке данных.
             if (line.empty() || line[0] == 'd')
             {
                 continue;
@@ -126,6 +139,7 @@ public:
             {
                 throw std::runtime_error("Invalid ramp row");
             }
+            // Эпохи в секундах TAI, скорость изменения в Гц/с, начальная частота в Гц.
             Segment s{taiOffset(a, b), taiOffset(c, d), ri + rf * 1e-9,
                       fg * 1e9 + std::fmod(fi, 1e9) + ff * 1e-9};
             if (station != duplicate || s.end <= s.begin || fg == 0)
@@ -141,6 +155,7 @@ public:
         }
     }
 
+    // Интегрирует частоту по интервалу передачи. Результат выражен в циклах.
     double phase(int station, double start, double duration) const
     {
         const auto it = segments_.find(station);
@@ -152,6 +167,7 @@ public:
         while (remaining > 1e-10)
         {
             const auto& v = it->second;
+            // Ищем последний рамп, который начался к моменту t, с допуском на округление.
             auto s = std::upper_bound(v.begin(), v.end(), t + 1e-8,
                                       [](double x, const Segment& b) { return x < b.begin; });
             if (s == v.begin())
@@ -163,12 +179,14 @@ public:
             {
                 throw std::runtime_error("Gap in ramp coverage");
             }
+            // Если до конца рампа осталось меньше, интегрируем до его границы.
             const double dt = std::min(remaining, s->end - t);
             if (dt <= 0)
             {
                 throw std::runtime_error("Invalid ramp boundary");
             }
             const double f = s->frequency + s->rate * (t - s->begin);
+            // Интеграл f(t) + rate * u по u от 0 до dt на текущем участке.
             total += f * dt + .5 * s->rate * dt * dt;
             t += dt;
             remaining -= dt;
@@ -177,6 +195,7 @@ public:
     }
 };
 
+// Возвращает ET минус TAI в секундах с поправкой для положения станции.
 inline double etMinusTai(Epoch et, int station, const Stations& stations)
 {
     const double ttMinusTdb = ephemeris(1000000001, et, 1000000000)[0];
@@ -184,6 +203,7 @@ inline double etMinusTai(Epoch et, int station, const Stations& stations)
     return 32.184 - ttMinusTdb + dot(earthVelocity, site) / (LIGHT_SPEED * LIGHT_SPEED);
 }
 
+// Перевод без поправки станции. Применяется при выборе границ траектории с запасом.
 inline double taiOffsetToET(double offset)
 {
     const double tt = (OBS_JD_BASE - 2451545.) * 86400. + offset + 32.184;
@@ -195,6 +215,7 @@ inline double taiOffsetToET(double offset)
     return et;
 }
 
+// Переводит эпоху станции в двухчастное ET. Три уточнения обновляют поправку времени.
 inline Epoch stationTAItoET(double offset, int station, const Stations& stations)
 {
     const double base = (OBS_JD_BASE - 2451545.) * 86400.;
@@ -208,27 +229,34 @@ inline Epoch stationTAItoET(double offset, int station, const Stations& stations
 
 struct DopplerResult
 {
+    // Модель и наблюдение минус модель в Гц. Среднее световое время двух краёв окна в секундах.
     double computed, residual, roundtrip;
 };
 
+// Получает одно измерение и вычисляет модель двухстороннего доплера по Мойеру (13–54).
 inline DopplerResult computeDoppler(const Observation& o, const Ramps& ramps,
                                     const LightTime& solver, const Stations& stations)
 {
+    // Решаем обе световые ветви для каждого из двух краёв окна приёма.
     const double a = o.tai - o.count / 2, b = o.tai + o.count / 2;
     const Epoch eta = stationTAItoET(a, o.rx, stations), etb = stationTAItoET(b, o.rx, stations);
     const auto pa = solver.solve(eta, o.tx, o.rx), pb = solver.solve(etb, o.tx, o.rx);
     const double taua = pa.up_s + pa.down_s, taub = pb.up_s + pb.down_s;
+    // Четыре поправки ET−TAI: приём начала и конца, затем передача начала и конца.
     const double da = etMinusTai(eta, o.rx, stations), db = etMinusTai(etb, o.rx, stations),
                  dea = etMinusTai(pa.transmitTime(), o.tx, stations),
                  deb = etMinusTai(pb.transmitTime(), o.tx, stations);
-    // Keep durations and small time differences separate from large J2000 epochs.
+    // Начало и длительность окна передачи в TAI. Работаем с разностями вместо больших эпох J2000.
     const double txStart = a - taua + (da - dea),
                  txDuration = o.count - (taub - taua) + (db - da) - (deb - dea);
+    // Делим число циклов на длительность окна приёма. ratio — отношение частот транспондера.
     const double received = ramps.phase(o.tx, txStart, txDuration) / o.count, ratio = 880. / 749.;
+    // Декодированная REF_FREQ в этой модели трактуется как опора на передающем уровне.
     const double computed = ratio * (o.reference - received);
     return {computed, o.observed - computed, .5 * (taua + taub)};
 }
 
+// Строит траекторию, обрабатывает наблюдения и пишет доплер, невязки и сводную статистику.
 inline void runDoppler(const std::string& data, const std::string& out, int stride,
                        double countScale = 0.001, const std::string& source = "integrated",
                        double integrationStep = 60)
@@ -245,6 +273,7 @@ inline void runDoppler(const std::string& data, const std::string& out, int stri
     std::optional<NumericTrajectory> numeric;
     if (source == "integrated")
     {
+        // Запас по времени покрывает передачу и переизлучение до первого приёма.
         numeric.emplace(dynamics, begin - 3600, end + 120, ephemeris(-236, begin - 3600),
                         integrationStep);
     }
@@ -267,6 +296,7 @@ inline void runDoppler(const std::string& data, const std::string& out, int stri
             f << o.tai << ',' << o.rx << ',' << o.count << ',' << o.reference << ',' << o.observed
               << ',' << r.computed << ',' << r.residual << ',' << r.roundtrip << ',' << o.eligible
               << '\n';
+            // Считаем RMS для всех вычисленных строк и отдельно для строк без метки выброса.
             rawSum2 += r.residual * r.residual;
             if (o.eligible)
             {
@@ -282,6 +312,7 @@ inline void runDoppler(const std::string& data, const std::string& out, int stri
                          << ",extreme_observable_100_MAD\n";
             }
         }
+        // Строки с ошибкой расчёта попадают в отдельный файл вместе с причиной.
         catch (const std::runtime_error& e)
         {
             ++skipped;

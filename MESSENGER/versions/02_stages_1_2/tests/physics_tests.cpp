@@ -26,6 +26,21 @@ int main(int argc, char** argv)
                    std::abs(example(2.5) - (.5 * (e2 + e3) - c2 / 8)) < 3e-14,
                "Spline differs from textbook example 2");
 
+        // Перенос и масштабирование оси сохраняют узлы и значения того же кубического сплайна.
+        const CubicSpline normalized({54000., 54004., 54008., 54012.}, {1., e, e2, e3});
+        verify(normalized(54000.) == 1. && normalized(54004.) == e &&
+                   std::abs(normalized(54012.) - e3) < 3e-14 &&
+                   std::abs(normalized(54002.) - example(.5)) < 3e-14,
+               "Spline changed under an affine transformation of its time axis");
+
+        // Добавка меньше шага double около MJD 54001, но сохраняется в двухчастной дате.
+        const CubicSpline linear({54000., 54001., 54002.}, {0., 86400., 172800.});
+        const double fraction = std::ldexp(1., -39);
+        verify(54001. + fraction == 54001. &&
+                   std::abs((linear.atSplit(54001., fraction) - linear(54001.)) -
+                            fraction * 86400.) < 1e-10,
+               "Spline evaluation lost the fractional part of a split MJD");
+
         const Epoch precise(354358512., 1e-9);
         verify(std::abs(difference(precise.shifted(1e-9), precise) - 1e-9) < 1e-18,
                "Split epoch lost a nanosecond shift");
