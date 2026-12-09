@@ -155,7 +155,26 @@ public:
         }
     }
 
-    // Интегрирует частоту по интервалу передачи. Результат выражен в циклах.
+    // Частота передатчика в заданную эпоху TAI внутри рампа.
+    double frequency(int station, double t) const
+    {
+        const auto& v = segments_.at(station);
+        auto it = std::upper_bound(v.begin(), v.end(), t,
+                                   [](double time, const Segment& s) { return time < s.begin; });
+        if (it == v.begin())
+        {
+            throw std::runtime_error("Epoch precedes ramp coverage");
+        }
+        --it;
+        if (t > it->end)
+        {
+            throw std::runtime_error("Epoch outside ramp coverage");
+        }
+        return it->frequency + it->rate * (t - it->begin);
+    }
+
+    // Интегрирует частоту по Мойеру, §13.3.2.2.2, стр. 13-38–13-39.
+    // start — начало интервала t_s, duration — его точная ширина W в секундах.
     double phase(int station, double start, double duration) const
     {
         const auto it = segments_.find(station);
@@ -163,35 +182,69 @@ public:
         {
             throw std::runtime_error("Missing ramp station");
         }
-        double total = 0, remaining = duration, t = start;
-        while (remaining > 1e-10)
+        if (!std::isfinite(start) || !std::isfinite(duration) || duration < 0.)
         {
-            const auto& v = it->second;
-            // Ищем последний рамп, который начался к моменту t, с допуском на округление.
-            auto s = std::upper_bound(v.begin(), v.end(), t + 1e-8,
-                                      [](double x, const Segment& b) { return x < b.begin; });
-            if (s == v.begin())
-            {
-                throw std::runtime_error("Transmission precedes ramp coverage");
-            }
-            --s;
-            if (t < s->begin - 1e-7 || t >= s->end + 1e-7)
-            {
-                throw std::runtime_error("Gap in ramp coverage");
-            }
-            // Если до конца рампа осталось меньше, интегрируем до его границы.
-            const double dt = std::min(remaining, s->end - t);
-            if (dt <= 0)
-            {
-                throw std::runtime_error("Invalid ramp boundary");
-            }
-            const double f = s->frequency + s->rate * (t - s->begin);
-            // Интеграл f(t) + rate * u по u от 0 до dt на текущем участке.
-            total += f * dt + .5 * s->rate * dt * dt;
-            t += dt;
-            remaining -= dt;
+            throw std::runtime_error("Invalid integration interval");
         }
-        return total;
+        if (duration == 0.)
+        {
+            return 0.;
+        }
+
+        const auto& v = it->second;
+        // Находим первый рамп, содержащий начало интегрирования t_s.
+        auto first = std::upper_bound(v.begin(), v.end(), start,
+                                      [](double t, const Segment& s) { return t < s.begin; });
+        if (first == v.begin())
+        {
+            throw std::runtime_error("Transmission precedes ramp coverage");
+        }
+        --first;
+        if (start >= first->end)
+        {
+            throw std::runtime_error("Gap in ramp coverage");
+        }
+
+        // Шаги 1–2, формула (13-60): пересчитываем частоту на начало окна.
+        const double startFrequency = first->frequency + first->rate * (start - first->begin);
+        const double firstWidth = first->end - start;
+
+        // Случай n = 1, формула (13-63): вся ширина W относится к одному рампу.
+        if (duration <= firstWidth)
+        {
+            const double w = duration;
+            const double average = startFrequency + 0.5 * first->rate * w; // (13-64)
+            return average * w; // (13-65), число циклов
+        }
+
+        // Случай n >= 2: первый рамп обрезаем до его конца, формула (13-61).
+        double usedWidth = firstWidth;
+        double total = (startFrequency + 0.5 * first->rate * firstWidth) * firstWidth;
+
+        for (auto s = first + 1; s != v.end(); ++s)
+        {
+            // Интеграл определён только при непрерывном покрытии окна таблицей рампов.
+            if (s->begin != (s - 1)->end)
+            {
+                throw std::runtime_error("Gap or overlap in ramp coverage");
+            }
+
+            const double fullWidth = s->end - s->begin; // (13-61)
+            const double remaining = duration - usedWidth; // (13-62): W_n = W - сумма W_i
+
+            // Последний рамп: используем точный остаток, без вычитания больших эпох.
+            if (remaining <= fullWidth)
+            {
+                const double average = s->frequency + 0.5 * s->rate * remaining;
+                return total + average * remaining; // (13-64), (13-65)
+            }
+
+            // Промежуточный рамп целиком входит в окно. Прибавляем его вклад в интеграл.
+            const double average = s->frequency + 0.5 * s->rate * fullWidth;
+            total += average * fullWidth;
+            usedWidth += fullWidth;
+        }
+        throw std::runtime_error("Transmission exceeds ramp coverage");
     }
 };
 
@@ -233,9 +286,17 @@ struct DopplerResult
     double computed, residual, roundtrip;
 };
 
+// Световые пути и эпохи передачи на границах окна наблюдения.
+struct DopplerGeometry
+{
+    LightPath start, end;
+    double transmitStart, transmitDuration;
+};
+
 // Получает одно измерение и вычисляет модель двухстороннего доплера по Мойеру (13–54).
 inline DopplerResult computeDoppler(const Observation& o, const Ramps& ramps,
-                                    const LightTime& solver, const Stations& stations)
+                                    const LightTime& solver, const Stations& stations,
+                                    DopplerGeometry* geometry = nullptr)
 {
     // Решаем обе световые ветви для каждого из двух краёв окна приёма.
     const double a = o.tai - o.count / 2, b = o.tai + o.count / 2;
@@ -253,6 +314,10 @@ inline DopplerResult computeDoppler(const Observation& o, const Ramps& ramps,
     const double received = ramps.phase(o.tx, txStart, txDuration) / o.count, ratio = 880. / 749.;
     // Декодированная REF_FREQ в этой модели трактуется как опора на передающем уровне.
     const double computed = ratio * (o.reference - received);
+    if (geometry)
+    {
+        *geometry = {pa, pb, txStart, txDuration};
+    }
     return {computed, o.observed - computed, .5 * (taua + taub)};
 }
 

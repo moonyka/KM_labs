@@ -48,7 +48,7 @@ cd MESSENGER
 .\build\01_stage_1\Release\messenger.exe orbit --hours 20 --step 60
 .\build\02_stages_1_2\Release\messenger.exe lighttime --interval 300
 .\build\03_stages_1_3\Release\messenger.exe doppler --trajectory reference
-.\build\04_stages_1_4\Release\messenger.exe fit --points 180 --iterations 12
+.\build\04_stages_1_4\Release\messenger.exe fit --iterations 10
 ```
 
 Проверка всех копий:

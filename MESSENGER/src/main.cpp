@@ -165,8 +165,8 @@ struct RunOptions
     int degree = 160;
     int station = 34;
     int stride = 1;
-    int points = 180;
-    int iterations = 12;
+    int points = 0;
+    int iterations = 10;
 };
 
 // Чтение параметров запуска; без аргументов используются значения по умолчанию.
@@ -250,7 +250,7 @@ RunOptions parseArguments(int argc, char** argv)
         const std::string results = "results/corrected/";
         if (options.command == "fit")
         {
-            options.out = results + "stage_1_4";
+            options.out = results + "stage_1_4_gauss_newton";
         }
         else if (options.command == "doppler")
         {
@@ -281,8 +281,8 @@ RunOptions parseArguments(int argc, char** argv)
                 std::isfinite(options.step) && std::isfinite(options.fitHours) &&
                 std::isfinite(options.countScale) && options.countScale > 0 && options.hours > 0 &&
                 options.interval > 0 && options.step > 0 && options.degree >= 0 &&
-                options.degree <= 160 && options.stride > 0 && options.points >= 12 &&
-                options.iterations >= 1 && options.fitHours >= 0,
+                options.degree <= 160 && options.stride > 0 && (options.points == 0 || options.points >= 12) &&
+                options.iterations >= 1 && options.iterations <= 10 && options.fitHours >= 0,
             "Invalid integration options");
 
     require(options.trajectorySource == "integrated" || options.trajectorySource == "reference",

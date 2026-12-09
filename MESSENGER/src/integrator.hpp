@@ -8,19 +8,19 @@ struct IntegrationStats
     size_t rejected = 0;
 };
 
-template <class F>
+template <class F, class Value = State>
 class Integrator
 {
     const F& derivative_;
     double time_;
     double step_;
-    State state_;
+    Value state_;
 
 public:
     IntegrationStats stats;
 
     // Запоминает начальное состояние, эпоху, шаг и правую часть уравнения.
-    Integrator(const F& derivative, double initialTime, State initialState, double step = 60)
+    Integrator(const F& derivative, double initialTime, Value initialState, double step = 60)
         : derivative_(derivative), time_(initialTime), step_(step), state_(initialState)
     {
         if (!std::isfinite(step) || step <= 0)
@@ -30,27 +30,27 @@ public:
     }
 
     // Возвращает текущее состояние интегратора.
-    const State& state() const
+    const Value& state() const
     {
         return state_;
     }
 
     // Продолжение интегрирования до заданного момента с сохранением состояния.
-    State to(double target)
+    Value to(double target)
     {
         const double direction = target >= time_ ? 1. : -1.;
 
         while (direction * (target - time_) > 1e-7)
         {
             const double h = direction * std::min(step_, std::abs(target - time_));
-            State stageDerivatives[RK_STAGES]{};
+            Value stageDerivatives[RK_STAGES]{};
 
             // Промежуточные состояния и их производные на 13 стадиях одного шага.
             for (int stage = 0; stage < RK_STAGES; ++stage)
             {
-                State stageState = state_;
+                Value stageState = state_;
 
-                for (int component = 0; component < 6; ++component)
+                for (size_t component = 0; component < state_.size(); ++component)
                 {
                     double derivativeSum = 0;
                     for (int previousStage = 0; previousStage < stage; ++previousStage)
@@ -65,7 +65,7 @@ public:
             }
 
             // Взвешенная сумма производных обновляет координаты и скорости за один шаг.
-            for (int component = 0; component < 6; ++component)
+            for (size_t component = 0; component < state_.size(); ++component)
             {
                 double derivativeSum = 0;
                 for (int stage = 0; stage < RK_STAGES; ++stage)

@@ -13,8 +13,8 @@
   "flagged_extreme_observations": 1,
   "outlier_rule": "abs(observed - median) > 100 * MAD; original rows retained in doppler.csv",
   "rejected_computations": 0,
-  "raw_residual_rms_hz": 14888802.5523054,
-  "residual_mean_hz": 0.0115404057605964,
-  "residual_rms_hz": 0.109572686911276,
-  "residual_max_abs_hz": 6.1951046802933
+  "raw_residual_rms_hz": 14888802.5522885,
+  "residual_mean_hz": 0.0115164838486582,
+  "residual_rms_hz": 0.109577283275144,
+  "residual_max_abs_hz": 6.19702180758759
 }

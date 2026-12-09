@@ -260,6 +260,13 @@ public:
                e.mercuryCorrection;
     }
 
+    // Только релятивистическая часть ускорения зависит от скорости КА.
+    Vec velocityDependentAcceleration(double et, const State& s) const
+    {
+        const auto& e = environmentAt(et);
+        return eihCorrection(pos(e.mercury) + pos(s), vel(e.mercury) + vel(s), e.bodies);
+    }
+
     // Правая часть: производные координат равны скоростям, производные скоростей — ускорениям.
     State operator()(double time, const State& state) const
     {

@@ -1,0 +1,17 @@
+{
+  "method": "Gauss-Newton, unweighted least squares",
+  "regularization": false,
+  "epoch_et": 354045936.185611,
+  "observation_count": 12831,
+  "stride": 1,
+  "fit_hours_option": 0,
+  "count_scale_seconds": 0.001,
+  "integration_step_s": 60,
+  "trajectory_interpolation": "natural cubic spline",
+  "initial_rms_hz": 1.843615130182687,
+  "final_rms_hz": 0.2589776990077904,
+  "iterations": 7,
+  "converged": true,
+  "correction_km_and_km_s": [11.30358884506677, -30.94581753250804, -8.634127148765401, 5.903631838488632e-05, -0.0003592122118046479, 0.0003177550427535952],
+  "fitted_state_km_and_km_s": [4342.982417407624, 5865.178144440432, -15463.26916400119, 0.634767245521197, 0.03755638154266468, -0.08910548727946904]
+}

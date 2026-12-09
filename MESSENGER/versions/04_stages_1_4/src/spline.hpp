@@ -98,6 +98,22 @@ public:
         return evaluateOffset(t - origin_);
     }
 
+    // Производная по исходному времени: du/dt = 1/span.
+    double derivative(double t) const
+    {
+        const double offset = t - origin_;
+        if (x_.empty() || !std::isfinite(offset) || offset < 0. || offset > span_)
+        {
+            throw std::runtime_error("Spline epoch outside coverage");
+        }
+        const double u = offset / span_;
+        const auto upper = std::upper_bound(x_.begin(), x_.end(), u);
+        const size_t j = upper == x_.end() ? x_.size() - 2 :
+                                            static_cast<size_t>(upper - x_.begin() - 1);
+        const double du = u - x_[j];
+        return (b_[j] + du * (2 * c_[j] + 3 * du * d_[j])) / span_;
+    }
+
     // Вычитает начало шкалы до прибавления дробной части двухчастной даты.
     double atSplit(double major, double minor) const
     {
